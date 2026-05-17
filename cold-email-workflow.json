@@ -93,7 +93,7 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "Bearer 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"
+              "value": "Bearer "
             },
             {
               "name": "Content-Type",
