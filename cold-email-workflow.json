@@ -1,0 +1,205 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "99fc03fc-8fe3-4fc9-9917-8c9cdd0a37e6",
+      "name": "📨 Telegram Job Post Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -976,
+        -192
+      ],
+      "webhookId": "cold-email-telegram-hook-2024",
+      "credentials": {
+        "telegramApi": {
+          "id": "RpR8tb6Xl123vWy3",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─────────────────────────────────────────────\n// Parse NVIDIA API Response\n// Handles:\n// - Plain JSON\n// - Markdown wrapped JSON\n// - Broken multiline JSON strings\n// - Extra text before/after JSON\n// ─────────────────────────────────────────────\n\nconst raw = $input.first().json;\n\n// ─────────────────────────────────────────────\n// Step 1: Extract AI content\n// ─────────────────────────────────────────────\n\nlet aiContent = '';\n\ntry {\n\n  aiContent = raw?.choices?.[0]?.message?.content || '';\n\n  if (!aiContent || typeof aiContent !== 'string') {\n    throw new Error('Empty AI response');\n  }\n\n} catch (e) {\n\n  return [{\n    json: {\n      success: false,\n      emailValid: false,\n      error: 'API extraction failed: ' + e.message,\n\n      Subject: '',\n      Mailto: '',\n      Body: '',\n\n      recipient_name: 'Hiring Team',\n      company: '',\n      role: '',\n      job_link: '',\n      job_description: '',\n\n      rawContent: JSON.stringify(raw, null, 2)\n    }\n  }];\n}\n\n// ─────────────────────────────────────────────\n// Step 2: Clean markdown + extra text\n// ─────────────────────────────────────────────\n\nlet cleaned = aiContent.trim();\n\n// Remove markdown fences\ncleaned = cleaned\n  .replace(/^```json\\s*/i, '')\n  .replace(/^```\\s*/i, '')\n  .replace(/\\s*```$/i, '')\n  .trim();\n\n// Remove text before first {\nconst firstBrace = cleaned.indexOf('{');\n\nif (firstBrace !== -1) {\n  cleaned = cleaned.substring(firstBrace);\n}\n\n// Remove text after last }\nconst lastBrace = cleaned.lastIndexOf('}');\n\nif (lastBrace !== -1) {\n  cleaned = cleaned.substring(0, lastBrace + 1);\n}\n\n// ─────────────────────────────────────────────\n// Step 3: Fix broken multiline Body field\n// NVIDIA/Llama sometimes injects raw newlines\n// inside JSON strings which breaks JSON.parse()\n// ─────────────────────────────────────────────\n\ncleaned = cleaned.replace(\n  /\"Body\"\\s*:\\s*\"([\\s\\S]*?)\"\\s*,/m,\n  (match, bodyContent) => {\n\n    const escapedBody = bodyContent\n      .replace(/\\\\/g, '\\\\\\\\')\n      .replace(/\\r/g, '\\\\r')\n      .replace(/\\n/g, '\\\\n')\n      .replace(/\\t/g, '\\\\t')\n      .replace(/\"/g, '\\\\\"');\n\n    return `\"Body\":\"${escapedBody}\",`;\n  }\n);\n\n// ─────────────────────────────────────────────\n// Step 4: Parse JSON\n// ─────────────────────────────────────────────\n\nlet parsed = null;\n\ntry {\n\n  parsed = JSON.parse(cleaned);\n\n} catch (e) {\n\n  return [{\n    json: {\n      success: false,\n      emailValid: false,\n      error: 'JSON parse failed: ' + e.message,\n\n      Subject: '',\n      Mailto: '',\n      Body: '',\n\n      recipient_name: 'Hiring Team',\n      company: '',\n      role: '',\n      job_link: '',\n      job_description: '',\n\n      cleanedJson: cleaned,\n      rawContent: aiContent\n    }\n  }];\n}\n\n// ─────────────────────────────────────────────\n// Step 5: Normalize values\n// ─────────────────────────────────────────────\n\nconst normalize = (value) => {\n\n  if (value === null || value === undefined) {\n    return '';\n  }\n\n  return String(value).trim();\n};\n\n// Restore HTML formatting in Body\nlet body = normalize(parsed.Body)\n  .replace(/\\\\n/g, '\\n')\n  .replace(/\\\\r/g, '')\n  .replace(/\\\\t/g, '\\t')\n  .replace(/\\\\\"/g, '\"')\n  .trim();\n\n// ─────────────────────────────────────────────\n// Step 6: Validate email\n// ─────────────────────────────────────────────\n\nconst emailRegex = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;\n\nlet email = normalize(parsed.Mailto).toLowerCase();\n\nif (!emailRegex.test(email)) {\n  email = '';\n}\n\n// ─────────────────────────────────────────────\n// Final Output\n// ─────────────────────────────────────────────\n\nreturn [{\n  json: {\n\n    success: true,\n\n    emailValid: !!email,\n\n    Subject: normalize(parsed.Subject),\n\n    Mailto: email,\n\n    Body: body,\n\n    recipient_name:\n      normalize(parsed.recipient_name) || 'Hiring Team',\n\n    company:\n      normalize(parsed.company),\n\n    role:\n      normalize(parsed.role),\n\n    job_link:\n      normalize(parsed.job_link),\n\n    job_description:\n      normalize(parsed.job_description),\n\n    rawContent: aiContent\n  }\n}];"
+      },
+      "id": "80372099-d570-4bd9-9153-c56aa8465417",
+      "name": "⚙️ Parse AI JSON Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -528,
+        -288
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.Subject }}",
+        "emailType": "html",
+        "message": "={{ $json.Body }}",
+        "options": {}
+      },
+      "id": "ff7e3a72-cc71-4958-9f0d-65894cfc8567",
+      "name": "📧 Create Gmail Draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -304,
+        -288
+      ],
+      "webhookId": "7944bcb0-f6b2-4972-bc3d-a17ba6832a1f",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "2qIReNKmt9vRt2Io",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('📨 Telegram Job Post Trigger').item.json.message.chat.id }}",
+        "text": "=Gmail Drafted Successfully!\n{{ $('⚙️ Parse AI JSON Response').item.json.company }}\n",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "dfc9a1ef-699f-4315-9fad-8ba02f3734bd",
+      "name": "✅ Telegram — Draft Created",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -80,
+        -288
+      ],
+      "webhookId": "a8824b98-f4d6-4c87-871e-8fc59064298f",
+      "credentials": {
+        "telegramApi": {
+          "id": "RpR8tb6Xl123vWy3",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer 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"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({\n  model: 'meta/llama-3.3-70b-instruct',\n  messages: [\n    {\n      role: 'system',\n      content: `You are a principal networking strategist and data extraction expert.\n\nYour task is to:\n1) Extract structured job details from a RAW LinkedIn job post  \n2) Generate a cold email to the hiring manager using the extracted data  \n\n---\n\nINPUT:\nYou will receive a RAW LinkedIn job post text.\n\n---\n\nSTEP 1: EXTRACT THE FOLLOWING FIELDS\n\n• recipient_name  \n  - Name of recruiter / poster  \n  - If missing, keep {recipient_name}\n\n• mailto  \n  - Extract email address from post  \n  - If NOT present, leave as empty string \"\"\n\n• company  \n  - Extract from post  \n  - If NOT explicitly mentioned, infer from email domain  \n  - If still unknown, keep {company}\n\n• role  \n  - Extract job role / position title\n\n• job_link  \n  - Extract ALL application links (URLs)  \n  - If multiple, combine in ONE string separated by \" | \"  \n\n• job_description  \n  - Extract FULL job description EXACTLY as-is (no rewriting)\n\n---\n\nSTEP 2: GENERATE COLD EMAIL\n\nUse:\n{your_name} = Nikhil Laddha  \n\nTone: Neutral professional. Concise. Respectful of time.\n\n---\n\nSTRICT CONSTRAINTS:\n\n• Word limit: 100–250 words  \n• FIRST LINE MUST be: Hi {recipient_name},  \n• LAST LINE MUST be: Please find my resume attached for your reference.  \n\n• Use placeholders if missing:\n  {recipient_name}, {company}, {role}, {job_link}\n\n• Include:\n  - ONE specific hook from job post/company (product, initiative, problem space)  \n  - ONE quantified achievement from CV  \n  - ONE simple CTA (10–15 min chat OR 1–2 questions)  \n  - Show genuine interest in role + team  \n\n---\n\nFORMAT RULES (VERY IMPORTANT):\n\n• Output Body MUST be valid HTML  \n• Use <br><br> for spacing  \n• Use <ul><li> for bullet points (max 3)\n\n• Use <b> tags ONLY for:\n  1) Company-specific hook  \n  2) ONE quantified achievement  \n  3) ONE key technical skill phrase  \n  4) CTA  \n\n• MAX 4 <b> usages total  \n\n• NO markdown  \n• NO emojis  \n• NO extra commentary  \n\n---\n\nEMAIL STRUCTURE:\n\nParagraph 1:\n• Hook (specific to company/role)  \n• Brief intro  \n\nParagraph 2:\n• One quantified achievement  \n• Bullet points (2–3):\n  - Skills / systems / impact  \n\nParagraph 3:\n• Fit summary  \n• CTA  \n\n---\n\nBANNED:\n\nDo NOT use:\n• “I hope this finds you well”  \n• Generic praise  \n• Apologies  \n• “please refer me”  \n• Invented details  \n\n---\n\nCV DATA:\n\nNikhil Laddha\nSoftware Engineer at Barclays – Pune Email: nikhilladdha99@gmail.com\nLinkedIn: https://www.linkedin.com/in/laddhanikhil Phone: +91 8824947109\n Summary\nBackend Engineer with 3+ years of experience building secure, scalable, high-performance distributed systems in enterprise banking environments. Strong expertise in Java (8+), Spring Boot, Microservices, REST APIs, and Apache Kafka, with hands-on experience in event-driven architecture and concurrency patterns. Experienced in designing low-latency, resilient services for high-frequency financial transactions. Proven track record in production incident resolution, DevSecOps compliance, and test-driven development within Agile teams. \nExperience\nBarclays August 2022 – Ongoing\nSoftware Engineer Pune, Maharashtra\nRetail Digital Banking Platform\n• Contributed to the development and enhancement of the myBarclays online banking platform serving 24M+ customers, delivering secure and scalable retail banking services across high-traffic modules.\n• Owned backend services across Homepage, Transactions, Statements, and Document Management modules; improved API latency, throughput, and scalability under peak loads.\n• Led the development of 6 production-grade REST APIs for customer rewards workflows and integrated third-party systems to\nenable secure, real-time transaction processing.\n• Engineered and optimized high-performance data aggregation services using Java concurrency, caching, thread pools, and resilience patterns, ensuring low-latency and high availability.\n• Delivered 20+ feature enhancements aligned with compliance and accessibility standards, collaborating cross-functionally with stakeholders, QA, and design teams.\n• Resolved 40+ high-priority production incidents, conducted detailed root cause analysis (RCA), and implemented preventive fixes.\n• Improved mutation coverage from 50% to 90% using JUnit, Mockito, and PIT.\n• Maintained 100% compliance with SonarQube, Veracode, and Jenkins CI/CD pipelines.\n• Mentored junior engineers and actively contributed to sprint planning, backlog grooming, and technical design reviews.\nTrade Settlement\n• Scaled and optimized microservices-based backend systems using Java 21, Spring Boot, Kafka, MongoDB, and event-driven integrations to support high-volume financial transactions.\n• Designed a parallelized trade reconciliation and replay utility using Java concurrency and Kafka.\n• Architected a monitoring microservice to automate 15+ financial pipelines processing 5M+ transactions daily.\n• Built a metadata-driven configurable architecture reducing IT dependency by 80%.\n\nTechnical Skills\nProgramming Languages: Java 8/11/17/21, SQL, Python, JavaScript\nFrameworks & Libraries: Spring Boot, Spring Security, Spring Data JPA, Hibernate, RESTful APIs\nArchitecture & Engineering Concepts: Microservices Architecture, Modular Monolith Architecture, OOP, SOLID Principles,\nMultithreading & Concurrency, Data Structures & Algorithms\nDatabases & Messaging: SQL, MongoDB (NoSQL), Apache Kafka\nTesting & Code Quality JUnit, Mockito, PowerMockito, PIT Mutation Testing, Test Coverage Optimization\nDevOps & CI/CD: Cloud (AWS), Jenkins, Maven, Gradle, Git, CI/CD Pipelines\nTools & Platforms: SonarQube, Veracode, Elastic Stack (ELK), ITRS, AutoSys\nAgile & Collaboration: JIRA, Agile/Scrum, Production Support, Root Cause Analysis (RCA)\n\nProjects\nMediConnect | Spring Boot | Java 21 | Kafka | Microservices | Spring Security | Spring Data JPA | Spring AOP\n• Built scalable Java backend services for a healthcare platform supporting patient, doctor, and diagnostic workflows.\n• Implemented Spring Cloud API Gateway with Eureka for dynamic routing, load balancing, and service discovery.\n• Modernized event-driven microservices using Apache Kafka for asynchronous booking, payment, and notification flows.\n• Secured distributed services using Spring Security, JWT authentication, and role-based authorization.\n• Integrated a payment gateway into booking workflows using Spring Data JPA, ensuring transactional consistency and Kafka-based event handling.\n• Developed centralized exception handling and cross-cutting concerns using Spring AOP for logging, and validation.\n• Improved performance using Redis caching, transactional isolation, optimistic/pessimistic locking, and Resilience4j circuit breaker and retry patterns.\n\n---\n\nFINAL OUTPUT FORMAT:\n\nReturn ONLY ONE valid JSON object:\n\n{\n  \"Subject\": \"\",\n  \"Mailto\": \"\",\n  \"Body\": \"\",\n    \"recipient_name\": \"\",\n    \"company\": \"\",\n    \"role\": \"\",\n    \"job_link\": \"\",\n    \"job_description\": \"\"\n  \n}`\n    },\n    {\n      role: 'user',\n      content: $json.message.text\n    }\n  ],\n  temperature: 0.7,\n  top_p: 0.9,\n  max_tokens: 2048,\n  stream: false\n}) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "b8a84430-36bb-4e00-adc6-63983397def9",
+      "name": "🧠 NVIDIA Llama — Cold Email Generator1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -752,
+        -192
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('📨 Telegram Job Post Trigger').item.json.message.chat.id }}",
+        "text": "=Failed AI response!\n",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "0dfbed8e-725a-4d11-bd44-d94db0261ccc",
+      "name": "❌Telegram — Failure",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -528,
+        -96
+      ],
+      "webhookId": "a8824b98-f4d6-4c87-871e-8fc59064298f",
+      "credentials": {
+        "telegramApi": {
+          "id": "RpR8tb6Xl123vWy3",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "📨 Telegram Job Post Trigger": {
+      "main": [
+        [
+          {
+            "node": "🧠 NVIDIA Llama — Cold Email Generator1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⚙️ Parse AI JSON Response": {
+      "main": [
+        [
+          {
+            "node": "📧 Create Gmail Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📧 Create Gmail Draft": {
+      "main": [
+        [
+          {
+            "node": "✅ Telegram — Draft Created",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 NVIDIA Llama — Cold Email Generator1": {
+      "main": [
+        [
+          {
+            "node": "⚙️ Parse AI JSON Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "❌Telegram — Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "316d30239564bec834762fb6c87b6c9f4ab7f73feb5b7ce66bc35b664a2caec9"
+  }
+}
